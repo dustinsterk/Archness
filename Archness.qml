@@ -33,17 +33,10 @@ Item {
     property int  gearpos:   demoOn ? demoGear : (d ? d.geardata : 0)
     property real watertemp: d ? d.watertempdata    : 0      // °C
     property real fuel:      d ? d.fueldata         : 0      // 0..100 %
-    // ODO / TRIP, as RaceX does it: read by POLLING every 0.5 s, not by a binding. On the unit
-    // these two can update without a change signal, which leaves a binding on an old value
-    // (the MissionS ODO problem). The raw values are tenths of a km.
-    property real odoRaw:  0
-    property real tripRaw: 0
-    function readDistances() {
-        if (!root.d) return;
-        var o = Number(root.d.odometer0data);    if (!isNaN(o) && o !== odoRaw)  odoRaw = o;
-        var t = Number(root.d.tripmileage0data); if (!isNaN(t) && t !== tripRaw) tripRaw = t;
-    }
-    Timer { interval: 500; repeat: true; running: true; triggeredOnStart: true; onTriggered: root.readDistances() }
+    // ODO / TRIP raw values, tenths of a km as the host sends them. Plain bindings, as in
+    // GTDash (confirmed to update correctly there, on DDU and on LFA without a poll).
+    property real odoRaw:  d ? d.odometer0data    : 0
+    property real tripRaw: d ? d.tripmileage0data : 0
     property int  inputs:    d ? d.inputsdata       : 0
     // ECU ASCII status text over CAN (e.g. "TPMS Fault", "Slip %"). Host may send
     // it as a string or a NUL-terminated byte array; decode both. The raw read is
