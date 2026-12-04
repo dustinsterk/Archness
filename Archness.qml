@@ -33,8 +33,17 @@ Item {
     property int  gearpos:   demoOn ? demoGear : (d ? d.geardata : 0)
     property real watertemp: d ? d.watertempdata    : 0      // °C
     property real fuel:      d ? d.fueldata         : 0      // 0..100 %
-    property real odometer:  d ? (d.odometer0data    / 10) : 0   // host sends tenths of km -> km
-    property real tripmeter: d ? (d.tripmileage0data / 10) : 0   // host sends tenths of km -> km (real: an int property would round it)
+    // ODO / TRIP, as RaceX does it: read by POLLING every 0.5 s, not by a binding. On the unit
+    // these two can update without a change signal, which leaves a binding on an old value
+    // (the MissionS ODO problem). The raw values are tenths of a km.
+    property real odoRaw:  0
+    property real tripRaw: 0
+    function readDistances() {
+        if (!root.d) return;
+        var o = Number(root.d.odometer0data);    if (!isNaN(o) && o !== odoRaw)  odoRaw = o;
+        var t = Number(root.d.tripmileage0data); if (!isNaN(t) && t !== tripRaw) tripRaw = t;
+    }
+    Timer { interval: 500; repeat: true; running: true; triggeredOnStart: true; onTriggered: root.readDistances() }
     property int  inputs:    d ? d.inputsdata       : 0
     // ECU ASCII status text over CAN (e.g. "TPMS Fault", "Slip %"). Host may send
     // it as a string or a NUL-terminated byte array; decode both. The raw read is
@@ -569,13 +578,13 @@ Item {
 
     // odo/trip distance conversion (km native -> selected unit)
     readonly property bool distMiles: distunits === 2 ? (speedunits === 1) : (distunits === 1)
-    readonly property real distFactor: distMiles ? (1 / 1.609344) : 1.0
     readonly property string distUnit: distMiles ? " mi" : " km"
-    // Odometers count completed distance, so both readouts are cut off, never rounded up
-    // (rounding showed the next km / mile from the half-way point on). The small epsilon keeps
-    // a value that is exact in km from dropping a digit through floating-point error.
-    function odoText(km)  { return String(Math.floor(km * distFactor + 1e-6)); }
-    function tripText(km) { return (Math.floor(km * distFactor * 10 + 1e-6) / 10).toFixed(1); }
+    // Both in tenths of the display unit, always rounded DOWN (never more than driven), with
+    // RaceX's factor and epsilon so the two dashes show the same numbers. The tiny epsilon
+    // only stops float noise like 999.9999999 from dropping a unit.
+    readonly property real kmToMi: 0.621371
+    readonly property int odoTenths:  Math.floor((distMiles ? odoRaw  * kmToMi : odoRaw)  + 1e-6)
+    readonly property int tripTenths: Math.floor((distMiles ? tripRaw * kmToMi : tripRaw) + 1e-6)
 
 
     // =======================================================================
@@ -1476,14 +1485,14 @@ Item {
 
         // ===== odo / trip: in the two black tabs of the artwork, left and right of the unit label =====
         Text {
-            text: "ODO " + root.odoText(root.odometer) + root.distUnit
+            text: "ODO " + Math.floor(root.odoTenths / 10 + 1e-6) + root.distUnit      // whole units, rounded down
             color: root.fg2; font.family: root.menuFont; font.bold: true; font.pixelSize: 12
             x: 172; width: 112; horizontalAlignment: Text.AlignHCenter
             fontSizeMode: Text.HorizontalFit; minimumPixelSize: 8
             height: 22; verticalAlignment: Text.AlignVCenter; y: 307
         }
         Text {
-            text: "TRIP " + root.tripText(root.tripmeter) + root.distUnit
+            text: "TRIP " + (root.tripTenths / 10).toFixed(1) + root.distUnit
             color: root.fg2; font.family: root.menuFont; font.bold: true; font.pixelSize: 12
             x: 516; width: 112; horizontalAlignment: Text.AlignHCenter
             fontSizeMode: Text.HorizontalFit; minimumPixelSize: 8
