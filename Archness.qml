@@ -33,8 +33,8 @@ Item {
     property int  gearpos:   demoOn ? demoGear : (d ? d.geardata : 0)
     property real watertemp: d ? d.watertempdata    : 0      // °C
     property real fuel:      d ? d.fueldata         : 0      // 0..100 %
-    property real odometer:  d ? (d.odometer0data    / 10) : 0   // tenths of km
-    property int  tripmeter: d ? (d.tripmileage0data / 10) : 0   // tenths of km
+    property real odometer:  d ? (d.odometer0data    / 10) : 0   // host sends tenths of km -> km
+    property real tripmeter: d ? (d.tripmileage0data / 10) : 0   // host sends tenths of km -> km (real: an int property would round it)
     property int  inputs:    d ? d.inputsdata       : 0
     // ECU ASCII status text over CAN (e.g. "TPMS Fault", "Slip %"). Host may send
     // it as a string or a NUL-terminated byte array; decode both. The raw read is
@@ -271,7 +271,7 @@ Item {
 
     // --- units ---
     property int  speedunits: 0        // 0 = km/h, 1 = mph
-    property int  distunits:  0        // 0 = km,   1 = miles (odometer + trip)
+    property int  distunits:  2        // 0 = km, 1 = miles, 2 = AUTO: follow SPEED UNIT (odometer + trip)
     property int  tempunits:  0        // coolant 0 = °C, 1 = °F
 
     // --- bar-gauge ranges ---
@@ -568,8 +568,14 @@ Item {
     }
 
     // odo/trip distance conversion (km native -> selected unit)
-    readonly property real distFactor: (distunits === 0) ? 1.0 : 0.621371
-    readonly property string distUnit: (distunits === 0) ? " km" : " mi"
+    readonly property bool distMiles: distunits === 2 ? (speedunits === 1) : (distunits === 1)
+    readonly property real distFactor: distMiles ? (1 / 1.609344) : 1.0
+    readonly property string distUnit: distMiles ? " mi" : " km"
+    // Odometers count completed distance, so both readouts are cut off, never rounded up
+    // (rounding showed the next km / mile from the half-way point on). The small epsilon keeps
+    // a value that is exact in km from dropping a digit through floating-point error.
+    function odoText(km)  { return String(Math.floor(km * distFactor + 1e-6)); }
+    function tripText(km) { return (Math.floor(km * distFactor * 10 + 1e-6) / 10).toFixed(1); }
 
 
     // =======================================================================
@@ -1470,14 +1476,14 @@ Item {
 
         // ===== odo / trip: in the two black tabs of the artwork, left and right of the unit label =====
         Text {
-            text: "ODO " + Math.round(root.odometer * root.distFactor) + root.distUnit
+            text: "ODO " + root.odoText(root.odometer) + root.distUnit
             color: root.fg2; font.family: root.menuFont; font.bold: true; font.pixelSize: 12
             x: 172; width: 112; horizontalAlignment: Text.AlignHCenter
             fontSizeMode: Text.HorizontalFit; minimumPixelSize: 8
             height: 22; verticalAlignment: Text.AlignVCenter; y: 307
         }
         Text {
-            text: "TRIP " + Math.round(root.tripmeter * root.distFactor) + root.distUnit
+            text: "TRIP " + root.tripText(root.tripmeter) + root.distUnit
             color: root.fg2; font.family: root.menuFont; font.bold: true; font.pixelSize: 12
             x: 516; width: 112; horizontalAlignment: Text.AlignHCenter
             fontSizeMode: Text.HorizontalFit; minimumPixelSize: 8
@@ -1802,7 +1808,7 @@ Item {
     function sanitizeCfg() {       // keep hand-edited values inside what the dash can show
         root.fuelDamp = clamp(root.fuelDamp, 0, 20);
         root.rightWing = clamp(root.rightWing, 0, 7); root.rpmredline = clamp(root.rpmredline, 2000, root.rpmmax - 100);
-        root.logoTint = clamp(root.logoTint, 0, 2); root.barColors = clamp(root.barColors, 0, 2);
+        root.logoTint = clamp(root.logoTint, 0, 2); root.distunits = clamp(root.distunits, 0, 2); root.barColors = clamp(root.barColors, 0, 2);
         
         root.red = clamp(root.red, 0, 255); root.green = clamp(root.green, 0, 255); root.blue = clamp(root.blue, 0, 255);
     }
@@ -1967,8 +1973,8 @@ Item {
         case "yfrom": return "The bar turns yellow from this rpm. Set it equal to RED FROM to leave yellow out.";
         case "rfrom": return "The bar turns red from this rpm to the end of the scale.";
         case "red": case "green": case "blue": return "Accent color (0-255) for labels, outlines and this menu. Default 255/224/0 = Lotus yellow. The yellow of the face is part of the artwork.";
-        case "speed": return "Units for speed, odometer and trip.";
-        case "dist": return "Distance units for ODO / TRIP.";
+        case "speed": return "Units for speed. ODO / TRIP follow it while DIST UNIT is AUTO.";
+        case "dist": return "Distance units for ODO / TRIP. AUTO = same as SPEED UNIT (km with KM/H, miles with MPH).";
         case "chi": return "Coolant warns above this temperature.";
         case "clo": return "Coolant shown cold below this temperature.";
         case "cun": return "Coolant temperature units.";
@@ -2034,7 +2040,7 @@ Item {
         case "green":  root.green        = clamp(root.green      + dir * 5,    0,    255);   break;
         case "blue":   root.blue         = clamp(root.blue       + dir * 5,    0,    255);   break;
         case "speed":  root.speedunits   = (root.speedunits === 0) ? 1 : 0;   break;
-        case "dist":   root.distunits    = (root.distunits  === 0) ? 1 : 0;   break;
+        case "dist":   root.distunits    = ((root.distunits + dir) % 3 + 3) % 3; break;
         case "chi":    root.coolantHigh  = clamp(root.coolantHigh + dir * (root.tempunits === 1 ? 5/9 : 1), 60, 150);  break;
         case "clo":    root.coolantLow   = clamp(root.coolantLow  + dir * (root.tempunits === 1 ? 5/9 : 1), 0,  140);  break;
         case "cun":    root.tempunits    = ((root.tempunits + dir) % 3 + 3) % 3;    break;
@@ -2092,7 +2098,7 @@ Item {
         case "green":  return String(root.green);
         case "blue":   return String(root.blue);
         case "speed":  return root.speedunits === 0 ? "KM/H" : "MPH";
-        case "dist":   return root.distunits  === 0 ? "KM" : "MI";
+        case "dist":   return root.distunits === 2 ? "AUTO" : (root.distunits === 0 ? "KM" : "MI");
         case "chi":    return (root.tempunits === 1 ? Math.round(root.coolantHigh * 9/5 + 32) : Math.round(root.coolantHigh)) + "\u00B0";
         case "clo":    return (root.tempunits === 1 ? Math.round(root.coolantLow  * 9/5 + 32) : Math.round(root.coolantLow))  + "\u00B0";
         case "cun":    return root.tempunits === 0 ? "\u00B0C" : root.tempunits === 1 ? "\u00B0F" : "OFF";
