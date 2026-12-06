@@ -35,8 +35,11 @@ Item {
     property real fuel:      d ? d.fueldata         : 0      // 0..100 %
     // ODO / TRIP raw values, tenths of a km as the host sends them. Plain bindings, as in
     // GTDash (confirmed to update correctly there, on DDU and on LFA without a poll).
-    property real odoRaw:  d ? d.odometer0data    : 0
-    property real tripRaw: d ? d.tripmileage0data : 0
+    // Number(): the host value must be coerced, as GTDash's "/ 10" and RaceX's Number() both
+    // do. Handing it straight to a real property leaves the property at 0 when the host
+    // sends it as text (the assignment fails), which showed as "ODO 0" on the unit.
+    property real odoRaw:  d ? (Number(d.odometer0data)    || 0) : 0
+    property real tripRaw: d ? (Number(d.tripmileage0data) || 0) : 0
     property int  inputs:    d ? d.inputsdata       : 0
     // ECU ASCII status text over CAN (e.g. "TPMS Fault", "Slip %"). Host may send
     // it as a string or a NUL-terminated byte array; decode both. The raw read is
