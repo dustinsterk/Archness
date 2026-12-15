@@ -12,8 +12,8 @@ QtObject {
 
     // boxes
     readonly property int borderW: 2
-    readonly property int boxH:    30
-    readonly property int gap:     3
+    readonly property int boxH:    28              // 12 groups x 28 + 11 gaps x 2 = 358 px: fits the 370 px between header and footer
+    readonly property int gap:     2
 
     // layout
     readonly property int pad:   14
